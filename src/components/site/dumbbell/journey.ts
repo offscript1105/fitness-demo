@@ -162,7 +162,8 @@ export const HOME_STAGES: Stage[] = [
       const r = c.rect(".cta-trophy-slot");
       const place =
         r && r.width > 0
-          ? { x: r.left + r.width / 2, y: r.top + r.height / 2, size: Math.min(r.width, r.height) * 1.05 }
+          ? // The trophy takes the top of the slot; the lifter stands in the rest of it.
+            { x: r.left + r.width / 2, y: r.top + r.height * 0.22, size: Math.min(r.width, r.height * 0.42) }
           : { x: c.vw - 60, y: c.vh - 110, size: 96 };
       return { ...BASE, ...place, rotX: 0.12, rotY: 0, rotZ: 0, flips: 3, spin: 0.5, float: 6, glow: 0.45, morph: 1, mouse: 0.3 };
     },
@@ -187,10 +188,18 @@ export const journeyState = {
   spin: 0,
   /** Rack lift / assembly progress after the intro. */
   intro: 0,
+  /** Dumbbell-to-trophy progress of the current frame, written by the render loop. */
+  morph: 0,
   maxScroll: 0,
   stages: [] as Stage[],
   stops: [] as Stop[],
 };
+
+/** How fit the lifter is, 0 = heavy, 1 = muscular: he transforms as the visitor scrolls. */
+export function lifterFitness(progress: number): number {
+  const t = Math.min(1, Math.max(0, (progress - 0.04) / 0.78));
+  return t * t * (3 - 2 * t);
+}
 
 /** Where each stage holds, in scroll pixels. Between two holds the dumbbell travels. */
 export function buildStops(

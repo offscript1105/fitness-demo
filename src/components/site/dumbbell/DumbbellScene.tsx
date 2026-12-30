@@ -4,6 +4,7 @@ import { Billboard, Environment, Lightformer, Sparkles } from "@react-three/drei
 import * as THREE from "three";
 
 import { currentPose, journeyState } from "./journey";
+import Lifter from "./Lifter";
 
 const GOLD = new THREE.Color("#f2c14e");
 const CHROME = new THREE.Color("#d9d9d9");
@@ -146,6 +147,7 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
       roll = THREE.MathUtils.lerp(pose.rotZ, nearest, pose.point);
     }
     const morph = pose.morph;
+    journeyState.morph = morph;
     turner.rotation.x = THREE.MathUtils.damp(turner.rotation.x, pose.rotX + now.mouseY * 0.35 * pose.mouse, 6, delta);
     turner.rotation.z = THREE.MathUtils.damp(turner.rotation.z, roll - now.mouseX * 0.12 * pose.mouse, 6, delta);
     turner.rotation.y =
@@ -223,6 +225,8 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
       <mesh ref={shadow} material={materials.shadow} position={[0, -0.58, -0.2]} scale={[1.15, 0.2, 1]}>
         <planeGeometry args={[1, 1]} />
       </mesh>
+
+      <Lifter mobile={mobile} />
 
       <group ref={turn} rotation-order="ZXY">
         <group ref={dumbbell}>
