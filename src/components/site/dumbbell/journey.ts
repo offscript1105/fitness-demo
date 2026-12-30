@@ -76,16 +76,37 @@ const guide = (flips: number) => (c: PoseContext): Pose => ({
   point: 1,
 });
 
+/** Lift from the rack's top weight, then assemble into the floating guide. */
+export function rackLaunchPose(c: PoseContext, progress: number): Pose {
+  const r = c.rect(".hero-equipment");
+  const p = Math.min(1, Math.max(0, progress));
+  const t = p * p * (3 - 2 * p);
+  const source = r
+    ? { x: r.left + r.width * 0.53, y: r.top + r.height * 0.2, size: r.width * 0.19 }
+    : { x: c.vw * 0.72, y: c.vh * 0.55, size: 120 };
+  const size = c.mobile ? 82 : Math.min((r?.width ?? c.vw) * 0.36, 400);
+  const margin = size * 0.55;
+  const x = c.mobile ? c.vw - 54 : Math.min(c.vw - margin, source.x - 35);
+  const y = c.mobile ? 138 : Math.max(margin + 90, source.y - 170);
+  return {
+    ...BASE,
+    x: source.x + (x - source.x) * t,
+    y: source.y + (y - source.y) * t - Math.sin(Math.PI * p) * 40,
+    size: source.size + (size - source.size) * t,
+    rotX: 0.08 + t * 0.27,
+    rotY: -0.12 - t * 0.38,
+    rotZ: -0.12 + t * 0.3,
+    spin: 0.35 * t,
+    float: 10 * t,
+    glow: Math.sin(Math.PI * p) * 0.85,
+    mouse: t,
+  };
+}
+
 export const HOME_STAGES: Stage[] = [
   {
     selector: ".hero",
-    pose: (c) => {
-      const r = c.rect(".hero-equipment");
-      const place = r
-        ? { x: r.left + r.width * 0.53, y: r.top + r.height * (c.mobile ? 0.5 : 0.2), size: Math.min(r.width * 0.36, 460) }
-        : { x: c.vw * 0.72, y: c.vh * 0.4, size: c.vw * 0.28 };
-      return { ...BASE, ...place, spin: 0.35, float: 10, mouse: 1 };
-    },
+    pose: (c) => rackLaunchPose(c, journeyState.intro),
   },
   {
     selector: ".about-section",
@@ -141,7 +162,8 @@ export const HOME_STAGES: Stage[] = [
       const r = c.rect(".cta-trophy-slot");
       const place =
         r && r.width > 0
-          ? { x: r.left + r.width / 2, y: r.top + r.height / 2, size: Math.min(r.width, r.height) * 1.05 }
+          ? // The trophy takes the top of the slot; the lifter stands in the rest of it.
+            { x: r.left + r.width / 2, y: r.top + r.height * 0.22, size: Math.min(r.width, r.height * 0.42) }
           : { x: c.vw - 60, y: c.vh - 110, size: 96 };
       return { ...BASE, ...place, rotX: 0.12, rotY: 0, rotZ: 0, flips: 3, spin: 0.5, float: 6, glow: 0.45, morph: 1, mouse: 0.3 };
     },
@@ -164,12 +186,20 @@ export const journeyState = {
   raw: 0,
   /** Extra turntable angle, used for the quick spin on page changes. */
   spin: 0,
-  /** Entrance scale after the intro. */
+  /** Rack lift / assembly progress after the intro. */
   intro: 0,
+  /** Dumbbell-to-trophy progress of the current frame, written by the render loop. */
+  morph: 0,
   maxScroll: 0,
   stages: [] as Stage[],
   stops: [] as Stop[],
 };
+
+/** How fit the lifter is, 0 = heavy, 1 = muscular: he transforms as the visitor scrolls. */
+export function lifterFitness(progress: number): number {
+  const t = Math.min(1, Math.max(0, (progress - 0.04) / 0.78));
+  return t * t * (3 - 2 * t);
+}
 
 /** Where each stage holds, in scroll pixels. Between two holds the dumbbell travels. */
 export function buildStops(
@@ -252,6 +282,14 @@ export function currentPose(context: PoseContext): { pose: Pose; target: { x: nu
   });
   // Rise a little while travelling, so the move reads as a flight.
   pose.y -= Math.sin(Math.PI * t) * context.vh * 0.06;
+
+  // Anchors scroll out of view; the guide must not follow them off screen.
+  // Let only the initial lift use the rack's exact position.
+  if (journeyState.intro >= 1 || where.from > 0 || where.to > 0) {
+    const margin = Math.min(pose.size * 0.55, context.vw * 0.25, context.vh * 0.25);
+    pose.x = Math.min(context.vw - margin, Math.max(margin, pose.x));
+    pose.y = Math.min(context.vh - margin - 24, Math.max(margin + 86, pose.y));
+  }
 
   const cards = (stops[where.to]?.cards.length ? stops[where.to]?.cards : stops[where.from]?.cards) ?? [];
   let target: { x: number; y: number } | null = null;

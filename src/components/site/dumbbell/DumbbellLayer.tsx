@@ -19,6 +19,7 @@ function hasWebGL() {
 function Layer() {
   const router = useRouter();
   const [enabled, setEnabled] = useState(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -29,13 +30,13 @@ function Layer() {
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !ready) return;
     // Enter once the logo intro has cleared (or straight away when the page loads scrolled).
     const intro = gsap.to(journeyState, {
       intro: 1,
-      duration: 1.3,
+      duration: window.scrollY > 50 ? 0.35 : 2.4,
       delay: window.scrollY > 50 ? 0.2 : 3.2,
-      ease: "back.out(1.5)",
+      ease: "none",
     });
     // The canvas lives above the router outlet, so it survives page changes: just spin.
     const unsubscribe = router.subscribe("onResolved", (event) => {
@@ -48,13 +49,16 @@ function Layer() {
       journeyState.intro = 0;
       document.documentElement.classList.remove("has-dumbbell-3d");
     };
-  }, [enabled, router]);
+  }, [enabled, ready, router]);
 
   if (!enabled) return null;
   return (
     <div className="dumbbell-layer" aria-hidden="true">
       <Suspense fallback={null}>
-        <DumbbellScene onReady={() => document.documentElement.classList.add("has-dumbbell-3d")} />
+        <DumbbellScene onReady={() => {
+          document.documentElement.classList.add("has-dumbbell-3d");
+          setReady(true);
+        }} />
       </Suspense>
     </div>
   );

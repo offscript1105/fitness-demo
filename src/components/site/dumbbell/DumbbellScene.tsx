@@ -4,6 +4,7 @@ import { Billboard, Environment, Lightformer, Sparkles } from "@react-three/drei
 import * as THREE from "three";
 
 import { currentPose, journeyState } from "./journey";
+import Lifter from "./Lifter";
 
 const GOLD = new THREE.Color("#f2c14e");
 const CHROME = new THREE.Color("#d9d9d9");
@@ -55,7 +56,7 @@ const PLATES = [
 ];
 const BADGES = ["%", "%", "%", "%", "%"];
 
-function Rig({ mobile }: { mobile: boolean }) {
+function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
   const root = useRef<THREE.Group>(null);
   const turn = useRef<THREE.Group>(null);
   const dumbbell = useRef<THREE.Group>(null);
@@ -122,10 +123,12 @@ function Rig({ mobile }: { mobile: boolean }) {
     // Position and size: damped, so resizes and fast flicks never snap.
     const targetX = (pose.x - vw / 2) * world;
     const targetY = -(pose.y + bob - vh / 2) * world;
-    const targetScale = Math.max(0.0001, pose.size * world * journeyState.intro);
+    const targetScale = Math.max(0.0001, pose.size * world);
     if (!now.ready) {
       group.position.set(targetX, targetY, 0);
+      group.scale.setScalar(targetScale);
       now.ready = true;
+      onReady();
     }
     group.position.x = THREE.MathUtils.damp(group.position.x, targetX, 9, delta);
     group.position.y = THREE.MathUtils.damp(group.position.y, targetY, 9, delta);
@@ -144,6 +147,7 @@ function Rig({ mobile }: { mobile: boolean }) {
       roll = THREE.MathUtils.lerp(pose.rotZ, nearest, pose.point);
     }
     const morph = pose.morph;
+    journeyState.morph = morph;
     turner.rotation.x = THREE.MathUtils.damp(turner.rotation.x, pose.rotX + now.mouseY * 0.35 * pose.mouse, 6, delta);
     turner.rotation.z = THREE.MathUtils.damp(turner.rotation.z, roll - now.mouseX * 0.12 * pose.mouse, 6, delta);
     turner.rotation.y =
@@ -158,12 +162,14 @@ function Rig({ mobile }: { mobile: boolean }) {
     now.glow = THREE.MathUtils.damp(now.glow, glow, 6, delta);
     const apart = smooth(0, 0.3, morph);
     const gather = smooth(0.38, 0.62, morph);
+    const launch = Math.min(1, Math.max(0, journeyState.intro));
+    const assembly = Math.sin(Math.PI * launch) * (1 - smooth(0.7, 1, launch));
     sides.current.forEach((side, index) => {
       if (!side) return;
       const direction = index === 0 ? -1 : 1;
-      side.position.x = direction * apart * 0.26 * (1 - gather);
+      side.position.x = direction * (apart * 0.26 * (1 - gather) + assembly * 0.14);
       side.scale.setScalar(1 - gather * 0.75);
-      side.rotation.x = direction * morph * morph * 34;
+      side.rotation.x = direction * (morph * morph * 34 + launch * Math.PI * 2);
     });
     if (bar.current) bar.current.scale.x = Math.max(0.0001, 1 - smooth(0.2, 0.5, morph));
     if (dumbbell.current) {
@@ -199,7 +205,15 @@ function Rig({ mobile }: { mobile: boolean }) {
     });
 
     now.dim = THREE.MathUtils.damp(now.dim, pose.dim, 5, delta);
-    state.gl.domElement.style.opacity = String(journeyState.intro > 0.001 ? now.dim : 0);
+    state.gl.domElement.style.opacity = String(now.dim);
+    // Observable frame state for checking the persistent guide, without React updates.
+    state.gl.domElement.dataset["launch"] = String(launch);
+    state.gl.domElement.dataset["guideX"] = String(group.position.x / world + vw / 2);
+    state.gl.domElement.dataset["guideY"] = String(vh / 2 - group.position.y / world);
+    state.gl.domElement.dataset["morph"] = String(morph);
+    state.gl.domElement.dataset["scrollProgress"] = String(journeyState.raw);
+    state.gl.domElement.dataset["guideSize"] = String(group.scale.x / world);
+    state.gl.domElement.dataset["targetSize"] = String(pose.size);
   });
 
   const segments = mobile ? 28 : 56;
@@ -211,6 +225,8 @@ function Rig({ mobile }: { mobile: boolean }) {
       <mesh ref={shadow} material={materials.shadow} position={[0, -0.58, -0.2]} scale={[1.15, 0.2, 1]}>
         <planeGeometry args={[1, 1]} />
       </mesh>
+
+      <Lifter mobile={mobile} />
 
       <group ref={turn} rotation-order="ZXY">
         <group ref={dumbbell}>
@@ -293,7 +309,6 @@ export default function DumbbellScene({ onReady }: { onReady: () => void }) {
       camera={{ position: [0, 0, 10], fov: 35 }}
       gl={{ alpha: true, antialias: !mobile, powerPreference: "high-performance" }}
       style={{ pointerEvents: "none" }}
-      onCreated={onReady}
     >
       <ambientLight intensity={0.35} />
       <directionalLight position={[3, 4, 5]} intensity={2.4} />
@@ -304,7 +319,7 @@ export default function DumbbellScene({ onReady }: { onReady: () => void }) {
         <Lightformer form="rect" intensity={2.5} color="#ffe2a0" position={[5, 0, 2]} scale={[3, 6, 1]} rotation-y={-Math.PI / 2} />
         <Lightformer form="ring" intensity={3} position={[0, 0, 6]} scale={3} />
       </Environment>
-      <Rig mobile={mobile} />
+      <Rig mobile={mobile} onReady={onReady} />
     </Canvas>
   );
 }
