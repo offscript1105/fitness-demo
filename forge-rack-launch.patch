@@ -1,0 +1,252 @@
+diff --git a/src/components/site/dumbbell/DumbbellLayer.tsx b/src/components/site/dumbbell/DumbbellLayer.tsx
+index 8be2d1d..42eb4dc 100644
+--- a/src/components/site/dumbbell/DumbbellLayer.tsx
++++ b/src/components/site/dumbbell/DumbbellLayer.tsx
+@@ -19,6 +19,7 @@ function hasWebGL() {
+ function Layer() {
+   const router = useRouter();
+   const [enabled, setEnabled] = useState(false);
++  const [ready, setReady] = useState(false);
+ 
+   useEffect(() => {
+     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+@@ -29,13 +30,13 @@ function Layer() {
+   }, []);
+ 
+   useEffect(() => {
+-    if (!enabled) return;
++    if (!enabled || !ready) return;
+     // Enter once the logo intro has cleared (or straight away when the page loads scrolled).
+     const intro = gsap.to(journeyState, {
+       intro: 1,
+-      duration: 1.3,
++      duration: window.scrollY > 50 ? 0.35 : 2.4,
+       delay: window.scrollY > 50 ? 0.2 : 3.2,
+-      ease: "back.out(1.5)",
++      ease: "none",
+     });
+     // The canvas lives above the router outlet, so it survives page changes: just spin.
+     const unsubscribe = router.subscribe("onResolved", (event) => {
+@@ -48,13 +49,16 @@ function Layer() {
+       journeyState.intro = 0;
+       document.documentElement.classList.remove("has-dumbbell-3d");
+     };
+-  }, [enabled, router]);
++  }, [enabled, ready, router]);
+ 
+   if (!enabled) return null;
+   return (
+     <div className="dumbbell-layer" aria-hidden="true">
+       <Suspense fallback={null}>
+-        <DumbbellScene onReady={() => document.documentElement.classList.add("has-dumbbell-3d")} />
++        <DumbbellScene onReady={() => {
++          document.documentElement.classList.add("has-dumbbell-3d");
++          setReady(true);
++        }} />
+       </Suspense>
+     </div>
+   );
+diff --git a/src/components/site/dumbbell/DumbbellScene.tsx b/src/components/site/dumbbell/DumbbellScene.tsx
+index 12916d5..6dd5bbd 100644
+--- a/src/components/site/dumbbell/DumbbellScene.tsx
++++ b/src/components/site/dumbbell/DumbbellScene.tsx
+@@ -55,7 +55,7 @@ const PLATES = [
+ ];
+ const BADGES = ["%", "%", "%", "%", "%"];
+ 
+-function Rig({ mobile }: { mobile: boolean }) {
++function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
+   const root = useRef<THREE.Group>(null);
+   const turn = useRef<THREE.Group>(null);
+   const dumbbell = useRef<THREE.Group>(null);
+@@ -122,10 +122,12 @@ function Rig({ mobile }: { mobile: boolean }) {
+     // Position and size: damped, so resizes and fast flicks never snap.
+     const targetX = (pose.x - vw / 2) * world;
+     const targetY = -(pose.y + bob - vh / 2) * world;
+-    const targetScale = Math.max(0.0001, pose.size * world * journeyState.intro);
++    const targetScale = Math.max(0.0001, pose.size * world);
+     if (!now.ready) {
+       group.position.set(targetX, targetY, 0);
++      group.scale.setScalar(targetScale);
+       now.ready = true;
++      onReady();
+     }
+     group.position.x = THREE.MathUtils.damp(group.position.x, targetX, 9, delta);
+     group.position.y = THREE.MathUtils.damp(group.position.y, targetY, 9, delta);
+@@ -158,12 +160,14 @@ function Rig({ mobile }: { mobile: boolean }) {
+     now.glow = THREE.MathUtils.damp(now.glow, glow, 6, delta);
+     const apart = smooth(0, 0.3, morph);
+     const gather = smooth(0.38, 0.62, morph);
++    const launch = Math.min(1, Math.max(0, journeyState.intro));
++    const assembly = Math.sin(Math.PI * launch) * (1 - smooth(0.7, 1, launch));
+     sides.current.forEach((side, index) => {
+       if (!side) return;
+       const direction = index === 0 ? -1 : 1;
+-      side.position.x = direction * apart * 0.26 * (1 - gather);
++      side.position.x = direction * (apart * 0.26 * (1 - gather) + assembly * 0.14);
+       side.scale.setScalar(1 - gather * 0.75);
+-      side.rotation.x = direction * morph * morph * 34;
++      side.rotation.x = direction * (morph * morph * 34 + launch * Math.PI * 2);
+     });
+     if (bar.current) bar.current.scale.x = Math.max(0.0001, 1 - smooth(0.2, 0.5, morph));
+     if (dumbbell.current) {
+@@ -199,7 +203,15 @@ function Rig({ mobile }: { mobile: boolean }) {
+     });
+ 
+     now.dim = THREE.MathUtils.damp(now.dim, pose.dim, 5, delta);
+-    state.gl.domElement.style.opacity = String(journeyState.intro > 0.001 ? now.dim : 0);
++    state.gl.domElement.style.opacity = String(now.dim);
++    // Observable frame state for checking the persistent guide, without React updates.
++    state.gl.domElement.dataset["launch"] = String(launch);
++    state.gl.domElement.dataset["guideX"] = String(group.position.x / world + vw / 2);
++    state.gl.domElement.dataset["guideY"] = String(vh / 2 - group.position.y / world);
++    state.gl.domElement.dataset["morph"] = String(morph);
++    state.gl.domElement.dataset["scrollProgress"] = String(journeyState.raw);
++    state.gl.domElement.dataset["guideSize"] = String(group.scale.x / world);
++    state.gl.domElement.dataset["targetSize"] = String(pose.size);
+   });
+ 
+   const segments = mobile ? 28 : 56;
+@@ -293,7 +305,6 @@ export default function DumbbellScene({ onReady }: { onReady: () => void }) {
+       camera={{ position: [0, 0, 10], fov: 35 }}
+       gl={{ alpha: true, antialias: !mobile, powerPreference: "high-performance" }}
+       style={{ pointerEvents: "none" }}
+-      onCreated={onReady}
+     >
+       <ambientLight intensity={0.35} />
+       <directionalLight position={[3, 4, 5]} intensity={2.4} />
+@@ -304,7 +315,7 @@ export default function DumbbellScene({ onReady }: { onReady: () => void }) {
+         <Lightformer form="rect" intensity={2.5} color="#ffe2a0" position={[5, 0, 2]} scale={[3, 6, 1]} rotation-y={-Math.PI / 2} />
+         <Lightformer form="ring" intensity={3} position={[0, 0, 6]} scale={3} />
+       </Environment>
+-      <Rig mobile={mobile} />
++      <Rig mobile={mobile} onReady={onReady} />
+     </Canvas>
+   );
+ }
+diff --git a/src/components/site/dumbbell/journey.ts b/src/components/site/dumbbell/journey.ts
+index 266924c..614d99a 100644
+--- a/src/components/site/dumbbell/journey.ts
++++ b/src/components/site/dumbbell/journey.ts
+@@ -76,16 +76,37 @@ const guide = (flips: number) => (c: PoseContext): Pose => ({
+   point: 1,
+ });
+ 
++/** Lift from the rack's top weight, then assemble into the floating guide. */
++export function rackLaunchPose(c: PoseContext, progress: number): Pose {
++  const r = c.rect(".hero-equipment");
++  const p = Math.min(1, Math.max(0, progress));
++  const t = p * p * (3 - 2 * p);
++  const source = r
++    ? { x: r.left + r.width * 0.53, y: r.top + r.height * 0.2, size: r.width * 0.19 }
++    : { x: c.vw * 0.72, y: c.vh * 0.55, size: 120 };
++  const size = c.mobile ? 82 : Math.min((r?.width ?? c.vw) * 0.36, 400);
++  const margin = size * 0.55;
++  const x = c.mobile ? c.vw - 54 : Math.min(c.vw - margin, source.x - 35);
++  const y = c.mobile ? 138 : Math.max(margin + 90, source.y - 170);
++  return {
++    ...BASE,
++    x: source.x + (x - source.x) * t,
++    y: source.y + (y - source.y) * t - Math.sin(Math.PI * p) * 40,
++    size: source.size + (size - source.size) * t,
++    rotX: 0.08 + t * 0.27,
++    rotY: -0.12 - t * 0.38,
++    rotZ: -0.12 + t * 0.3,
++    spin: 0.35 * t,
++    float: 10 * t,
++    glow: Math.sin(Math.PI * p) * 0.85,
++    mouse: t,
++  };
++}
++
+ export const HOME_STAGES: Stage[] = [
+   {
+     selector: ".hero",
+-    pose: (c) => {
+-      const r = c.rect(".hero-equipment");
+-      const place = r
+-        ? { x: r.left + r.width * 0.53, y: r.top + r.height * (c.mobile ? 0.5 : 0.2), size: Math.min(r.width * 0.36, 460) }
+-        : { x: c.vw * 0.72, y: c.vh * 0.4, size: c.vw * 0.28 };
+-      return { ...BASE, ...place, spin: 0.35, float: 10, mouse: 1 };
+-    },
++    pose: (c) => rackLaunchPose(c, journeyState.intro),
+   },
+   {
+     selector: ".about-section",
+@@ -164,7 +185,7 @@ export const journeyState = {
+   raw: 0,
+   /** Extra turntable angle, used for the quick spin on page changes. */
+   spin: 0,
+-  /** Entrance scale after the intro. */
++  /** Rack lift / assembly progress after the intro. */
+   intro: 0,
+   maxScroll: 0,
+   stages: [] as Stage[],
+@@ -253,6 +274,14 @@ export function currentPose(context: PoseContext): { pose: Pose; target: { x: nu
+   // Rise a little while travelling, so the move reads as a flight.
+   pose.y -= Math.sin(Math.PI * t) * context.vh * 0.06;
+ 
++  // Anchors scroll out of view; the guide must not follow them off screen.
++  // Let only the initial lift use the rack's exact position.
++  if (journeyState.intro >= 1 || where.from > 0 || where.to > 0) {
++    const margin = Math.min(pose.size * 0.55, context.vw * 0.25, context.vh * 0.25);
++    pose.x = Math.min(context.vw - margin, Math.max(margin, pose.x));
++    pose.y = Math.min(context.vh - margin - 24, Math.max(margin + 86, pose.y));
++  }
++
+   const cards = (stops[where.to]?.cards.length ? stops[where.to]?.cards : stops[where.from]?.cards) ?? [];
+   let target: { x: number; y: number } | null = null;
+   let best = Number.POSITIVE_INFINITY;
+diff --git a/src/test/dumbbell-journey.test.ts b/src/test/dumbbell-journey.test.ts
+new file mode 100644
+index 0000000..1abb7a2
+--- /dev/null
++++ b/src/test/dumbbell-journey.test.ts
+@@ -0,0 +1,46 @@
++import { afterEach, describe, expect, it } from "vitest";
++import { currentPose, HOME_STAGES, journeyState, rackLaunchPose, type PoseContext } from "@/components/site/dumbbell/journey";
++
++const context: PoseContext = {
++  vw: 1280, vh: 900, mobile: false,
++  rect: () => ({ left: 500, top: 350, width: 800, height: 450 } as DOMRect),
++};
++
++afterEach(() => {
++  journeyState.intro = 0;
++  journeyState.raw = 0;
++  journeyState.maxScroll = 0;
++  journeyState.stages = [];
++  journeyState.stops = [];
++});
++
++describe("rack launch and persistent guide", () => {
++  it("starts at the rack weight and lifts clear as a larger distinctive dumbbell", () => {
++    const start = rackLaunchPose(context, 0);
++    const end = rackLaunchPose(context, 1);
++    expect(start.x).toBe(924);
++    expect(start.y).toBe(440);
++    expect(end.y).toBeLessThan(start.y - 100);
++    expect(end.size).toBeGreaterThan(start.size);
++    expect(rackLaunchPose(context, 0.5).glow).toBeGreaterThan(0.8);
++    expect(end.glow).toBeCloseTo(0);
++  });
++
++  it("keeps the completed guide in view even when the rack scrolls off screen", () => {
++    journeyState.intro = 1;
++    journeyState.stages = HOME_STAGES.slice(0, 1);
++    journeyState.stops = [{ a: 0, b: Infinity, cards: [] }];
++    const { pose } = currentPose({ ...context, rect: () => ({ left: 500, top: -1500, width: 800, height: 450 } as DOMRect) });
++    expect(pose.y).toBeGreaterThan(86);
++    expect(pose.y).toBeLessThan(context.vh);
++    expect(pose.x).toBeGreaterThan(0);
++    expect(pose.x).toBeLessThan(context.vw);
++  });
++
++  it("lands as a smaller corner guide on phones", () => {
++    const pose = rackLaunchPose({ ...context, vw: 390, vh: 844, mobile: true }, 1);
++    expect(pose.size).toBe(82);
++    expect(pose.x).toBe(336);
++    expect(pose.y).toBe(138);
++  });
++});
+\ No newline at end of file
