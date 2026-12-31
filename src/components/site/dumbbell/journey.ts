@@ -84,20 +84,21 @@ export function rackLaunchPose(c: PoseContext, progress: number): Pose {
   const source = r
     ? { x: r.left + r.width * 0.53, y: r.top + r.height * 0.2, size: r.width * 0.19 }
     : { x: c.vw * 0.72, y: c.vh * 0.55, size: 120 };
-  const size = c.mobile ? 82 : Math.min((r?.width ?? c.vw) * 0.36, 400);
+  // A restrained lift near the rack; later stages keep their larger flight poses.
+  const size = c.mobile ? 72 : Math.min((r?.width ?? c.vw) * 0.23, 240);
   const margin = size * 0.55;
-  const x = c.mobile ? c.vw - 54 : Math.min(c.vw - margin, source.x - 35);
-  const y = c.mobile ? 138 : Math.max(margin + 90, source.y - 170);
+  const x = Math.max(margin, Math.min(c.vw - margin, source.x - (c.mobile ? 8 : 16)));
+  const y = Math.max(margin + 90, source.y - (c.mobile ? 36 : 60));
   return {
     ...BASE,
     x: source.x + (x - source.x) * t,
-    y: source.y + (y - source.y) * t - Math.sin(Math.PI * p) * 40,
+    y: source.y + (y - source.y) * t - Math.sin(Math.PI * p) * 12,
     size: source.size + (size - source.size) * t,
     rotX: 0.08 + t * 0.27,
     rotY: -0.12 - t * 0.38,
     rotZ: -0.12 + t * 0.3,
     spin: 0.35 * t,
-    float: 10 * t,
+    float: 5 * t,
     glow: Math.sin(Math.PI * p) * 0.85,
     mouse: t,
   };
