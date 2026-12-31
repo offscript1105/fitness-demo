@@ -20,6 +20,14 @@ function Layer() {
   const router = useRouter();
   const [enabled, setEnabled] = useState(false);
   const [ready, setReady] = useState(false);
+  const [rackReady, setRackReady] = useState(false);
+
+  useEffect(() => {
+    const update = () => setRackReady(document.querySelector(".hero")?.getAttribute("data-rack-ready") === "true");
+    update();
+    window.addEventListener("forge:rack-ready", update);
+    return () => window.removeEventListener("forge:rack-ready", update);
+  }, []);
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -30,12 +38,12 @@ function Layer() {
   }, []);
 
   useEffect(() => {
-    if (!enabled || !ready) return;
-    // Enter once the logo intro has cleared (or straight away when the page loads scrolled).
+    if (!enabled || !ready || !rackReady) return;
+    // The rack has finished appearing; now reveal the lifter and lift the weight.
     const intro = gsap.to(journeyState, {
       intro: 1,
       duration: window.scrollY > 50 ? 0.35 : 2.4,
-      delay: window.scrollY > 50 ? 0.2 : 3.2,
+      delay: 0.35,
       ease: "none",
     });
     // The canvas lives above the router outlet, so it survives page changes: just spin.
@@ -49,11 +57,11 @@ function Layer() {
       journeyState.intro = 0;
       document.documentElement.classList.remove("has-dumbbell-3d");
     };
-  }, [enabled, ready, router]);
+  }, [enabled, ready, rackReady, router]);
 
   if (!enabled) return null;
   return (
-    <div className="dumbbell-layer" aria-hidden="true">
+    <div className="dumbbell-layer" aria-hidden="true" style={{ opacity: ready && rackReady ? 1 : 0, transition: "opacity 0.65s ease-out" }}>
       <Suspense fallback={null}>
         <DumbbellScene onReady={() => {
           document.documentElement.classList.add("has-dumbbell-3d");

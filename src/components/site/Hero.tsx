@@ -77,8 +77,17 @@ export default function Hero() {
 
         const timeline = gsap.timeline({
           delay: 3.1,
+          paused: true,
           defaults: { ease: "power2.out" },
         });
+        const rack = hero.querySelector<HTMLImageElement>(".equipment-rack");
+        const revealGuide = () => {
+          hero.dataset["rackReady"] = "true";
+          window.dispatchEvent(new Event("forge:rack-ready"));
+        };
+        const startReveal = () => {
+          if (rack && rack.naturalWidth > 0) timeline.play();
+        };
 
         timeline
           .from(".equipment-rack", {
@@ -86,6 +95,7 @@ export default function Hero() {
             scale: 0.95,
             autoAlpha: 0,
             duration: 1.6,
+            onComplete: revealGuide,
           })
           .from(".animated-dumbbell", {
             y: 80,
@@ -93,7 +103,7 @@ export default function Hero() {
             scale: 0.8,
             autoAlpha: 0,
             duration: 1.25,
-          }, 0.25)
+          }, 1.8)
           .from(".hero-copy", { y: 18, autoAlpha: 0, duration: 0.85 }, 0.6)
           .from(".hero-actions > *", {
             y: 14,
@@ -113,7 +123,20 @@ export default function Hero() {
           }, 0.35);
         }
 
+        // Do not start the sequence until the background image is decoded.
+        let active = true;
+        const decodeRack = () => {
+          void rack?.decode().catch(() => {}).then(() => {
+            if (active) startReveal();
+          });
+        };
+        if (rack?.complete) decodeRack();
+        else rack?.addEventListener("load", decodeRack, { once: true });
+
         return () => {
+          active = false;
+          rack?.removeEventListener("load", decodeRack);
+          delete hero.dataset["rackReady"];
           timeline.kill();
           taglineSplit?.revert();
           flightTween?.scrollTrigger?.kill();

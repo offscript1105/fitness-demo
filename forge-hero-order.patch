@@ -1,0 +1,109 @@
+diff --git a/src/components/site/Hero.tsx b/src/components/site/Hero.tsx
+index ae8294b..80d852a 100644
+--- a/src/components/site/Hero.tsx
++++ b/src/components/site/Hero.tsx
+@@ -77,8 +77,17 @@ export default function Hero() {
+ 
+         const timeline = gsap.timeline({
+           delay: 3.1,
++          paused: true,
+           defaults: { ease: "power2.out" },
+         });
++        const rack = hero.querySelector<HTMLImageElement>(".equipment-rack");
++        const revealGuide = () => {
++          hero.dataset["rackReady"] = "true";
++          window.dispatchEvent(new Event("forge:rack-ready"));
++        };
++        const startReveal = () => {
++          if (rack && rack.naturalWidth > 0) timeline.play();
++        };
+ 
+         timeline
+           .from(".equipment-rack", {
+@@ -86,6 +95,7 @@ export default function Hero() {
+             scale: 0.95,
+             autoAlpha: 0,
+             duration: 1.6,
++            onComplete: revealGuide,
+           })
+           .from(".animated-dumbbell", {
+             y: 80,
+@@ -93,7 +103,7 @@ export default function Hero() {
+             scale: 0.8,
+             autoAlpha: 0,
+             duration: 1.25,
+-          }, 0.25)
++          }, 1.8)
+           .from(".hero-copy", { y: 18, autoAlpha: 0, duration: 0.85 }, 0.6)
+           .from(".hero-actions > *", {
+             y: 14,
+@@ -113,7 +123,20 @@ export default function Hero() {
+           }, 0.35);
+         }
+ 
++        // Do not start the sequence until the background image is decoded.
++        let active = true;
++        const decodeRack = () => {
++          void rack?.decode().catch(() => {}).then(() => {
++            if (active) startReveal();
++          });
++        };
++        if (rack?.complete) decodeRack();
++        else rack?.addEventListener("load", decodeRack, { once: true });
++
+         return () => {
++          active = false;
++          rack?.removeEventListener("load", decodeRack);
++          delete hero.dataset["rackReady"];
+           timeline.kill();
+           taglineSplit?.revert();
+           flightTween?.scrollTrigger?.kill();
+diff --git a/src/components/site/dumbbell/DumbbellLayer.tsx b/src/components/site/dumbbell/DumbbellLayer.tsx
+index 42eb4dc..148ddce 100644
+--- a/src/components/site/dumbbell/DumbbellLayer.tsx
++++ b/src/components/site/dumbbell/DumbbellLayer.tsx
+@@ -20,6 +20,14 @@ function Layer() {
+   const router = useRouter();
+   const [enabled, setEnabled] = useState(false);
+   const [ready, setReady] = useState(false);
++  const [rackReady, setRackReady] = useState(false);
++
++  useEffect(() => {
++    const update = () => setRackReady(document.querySelector(".hero")?.getAttribute("data-rack-ready") === "true");
++    update();
++    window.addEventListener("forge:rack-ready", update);
++    return () => window.removeEventListener("forge:rack-ready", update);
++  }, []);
+ 
+   useEffect(() => {
+     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+@@ -30,12 +38,12 @@ function Layer() {
+   }, []);
+ 
+   useEffect(() => {
+-    if (!enabled || !ready) return;
+-    // Enter once the logo intro has cleared (or straight away when the page loads scrolled).
++    if (!enabled || !ready || !rackReady) return;
++    // The rack has finished appearing; now reveal the lifter and lift the weight.
+     const intro = gsap.to(journeyState, {
+       intro: 1,
+       duration: window.scrollY > 50 ? 0.35 : 2.4,
+-      delay: window.scrollY > 50 ? 0.2 : 3.2,
++      delay: 0.35,
+       ease: "none",
+     });
+     // The canvas lives above the router outlet, so it survives page changes: just spin.
+@@ -49,11 +57,11 @@ function Layer() {
+       journeyState.intro = 0;
+       document.documentElement.classList.remove("has-dumbbell-3d");
+     };
+-  }, [enabled, ready, router]);
++  }, [enabled, ready, rackReady, router]);
+ 
+   if (!enabled) return null;
+   return (
+-    <div className="dumbbell-layer" aria-hidden="true">
++    <div className="dumbbell-layer" aria-hidden="true" style={{ opacity: ready && rackReady ? 1 : 0, transition: "opacity 0.65s ease-out" }}>
+       <Suspense fallback={null}>
+         <DumbbellScene onReady={() => {
+           document.documentElement.classList.add("has-dumbbell-3d");
