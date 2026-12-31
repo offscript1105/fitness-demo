@@ -1,0 +1,549 @@
+diff --git a/src/components/site/CTA.tsx b/src/components/site/CTA.tsx
+index 0f28db2..1834fb5 100644
+--- a/src/components/site/CTA.tsx
++++ b/src/components/site/CTA.tsx
+@@ -53,7 +53,7 @@ export default function CTA() {
+         <p>Stop waiting for the perfect moment. Take the first step towards a stronger, healthier you.</p>
+         <a className="button button-primary" href="#contact">Get started today <ArrowUpRight size={18} /></a>
+ 
+-        {/* The 3D dumbbell turns into a trophy inside the slot; the rest staggers in around it. */}
++        {/* The uploaded dumbbell turns into a trophy inside the slot; the rest staggers in around it. */}
+         <motion.div
+           className="cta-transform"
+           initial="hidden"
+diff --git a/src/components/site/dumbbell/DumbbellScene.tsx b/src/components/site/dumbbell/DumbbellScene.tsx
+index 3059da9..773eac2 100644
+--- a/src/components/site/dumbbell/DumbbellScene.tsx
++++ b/src/components/site/dumbbell/DumbbellScene.tsx
+@@ -1,10 +1,10 @@
+ import { useEffect, useMemo, useRef } from "react";
+ import { Canvas, useFrame } from "@react-three/fiber";
+-import { Billboard, Environment, Lightformer, Sparkles } from "@react-three/drei";
++import { Billboard, Environment, Lightformer, Sparkles, useTexture } from "@react-three/drei";
+ import * as THREE from "three";
+ 
+ import { currentPose, journeyState } from "./journey";
+-import Lifter from "./Lifter";
++import { images } from "../images";
+ 
+ const GOLD = new THREE.Color("#f2c14e");
+ const CHROME = new THREE.Color("#d9d9d9");
+@@ -49,19 +49,12 @@ function badgeTexture(label: string) {
+   return texture;
+ }
+ 
+-const PLATES = [
+-  { x: 0.27, radius: 0.2, width: 0.07 },
+-  { x: 0.345, radius: 0.17, width: 0.06 },
+-  { x: 0.41, radius: 0.14, width: 0.05 },
+-];
+ const BADGES = ["%", "%", "%", "%", "%"];
+ 
+ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
+   const root = useRef<THREE.Group>(null);
+   const turn = useRef<THREE.Group>(null);
+   const dumbbell = useRef<THREE.Group>(null);
+-  const bar = useRef<THREE.Group>(null);
+-  const sides = useRef<(THREE.Group | null)[]>([]);
+   const trophy = useRef<THREE.Group>(null);
+   const light = useRef<THREE.PointLight>(null);
+   const halo = useRef<THREE.Sprite>(null);
+@@ -69,14 +62,32 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
+   const badges = useRef<(THREE.Group | null)[]>([]);
+   const sparkles = useRef<THREE.Group>(null);
+ 
++  const image = useTexture(images.animatedDumbbell);
++  const imageMaterial = useMemo(() => new THREE.ShaderMaterial({
++    transparent: true,
++    depthWrite: false,
++    side: THREE.DoubleSide,
++    uniforms: { image: { value: image }, goldMix: { value: 0 }, fade: { value: 1 } },
++    vertexShader: `varying vec2 imageUv;
++      void main() { imageUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
++    fragmentShader: `uniform sampler2D image; uniform float goldMix; uniform float fade; varying vec2 imageUv;
++      void main() {
++        vec4 pixel = texture2D(image, imageUv);
++        if (pixel.a < 0.01) discard;
++        float detail = dot(pixel.rgb, vec3(0.299, 0.587, 0.114));
++        vec3 gold = vec3(1.0, 0.72, 0.22) * (0.3 + detail * 1.2);
++        gl_FragColor = vec4(mix(pixel.rgb, gold, goldMix), pixel.a * fade);
++        #include <colorspace_fragment>
++      }`,
++  }), [image]);
++  useEffect(() => () => imageMaterial.dispose(), [imageMaterial]);
++
+   const live = useRef({ ready: false, idle: 0, mouseX: 0, mouseY: 0, pointerX: 0, pointerY: 0, dim: 1, glow: 0 });
+ 
+   const materials = useMemo(
+     () => ({
+       matte: new THREE.MeshStandardMaterial({ color: "#0d0d0d", roughness: 0.82, metalness: 0.45, emissive: GOLD, emissiveIntensity: 0 }),
+-      grip: new THREE.MeshStandardMaterial({ color: "#161616", roughness: 0.6, metalness: 0.7 }),
+       rim: new THREE.MeshStandardMaterial({ color: CHROME, roughness: 0.14, metalness: 1, emissive: GOLD, emissiveIntensity: 0 }),
+-      chrome: new THREE.MeshStandardMaterial({ color: CHROME, roughness: 0.16, metalness: 1 }),
+       gold: new THREE.MeshStandardMaterial({ color: GOLD, roughness: 0.22, metalness: 1, emissive: GOLD, emissiveIntensity: 0.12 }),
+       halo: new THREE.SpriteMaterial({ map: radialTexture("rgba(255,214,110,0.9)", "rgba(255,214,110,0)"), transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }),
+       shadow: new THREE.MeshBasicMaterial({ map: radialTexture("rgba(0,0,0,0.75)", "rgba(0,0,0,0)"), transparent: true, opacity: 0.5, depthWrite: false }),
+@@ -150,32 +161,24 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
+     journeyState.morph = morph;
+     turner.rotation.x = THREE.MathUtils.damp(turner.rotation.x, pose.rotX + now.mouseY * 0.35 * pose.mouse, 6, delta);
+     turner.rotation.z = THREE.MathUtils.damp(turner.rotation.z, roll - now.mouseX * 0.12 * pose.mouse, 6, delta);
+-    turner.rotation.y =
+-      pose.rotY + pose.flips * TAU + journeyState.spin +
+-      // The dumbbell sways so it never sits end-on; the trophy turns all the way round.
+-      THREE.MathUtils.lerp(Math.sin(now.idle * 1.3) * 0.45, now.idle, smooth(0.5, 1, morph)) + now.mouseX * 0.5 * pose.mouse +
+-      (1 - smooth(0.5, 1, morph)) * smooth(0.1, 0.5, morph) * 9;
++    // Keep the uploaded photograph facing visitors; flips happen in its own plane.
++    const trophyTurn = smooth(0.6, 1, morph);
++    turner.rotation.y = THREE.MathUtils.lerp(
++      Math.sin(now.idle * 1.3) * 0.22 + now.mouseX * 0.22 * pose.mouse,
++      now.idle + journeyState.spin, trophyTurn);
+ 
+-    // Transformation: plates separate, spin up, glow, gather, and a trophy assembles.
++    // The same photograph warms to gold, spirals inward and dissolves into the cup.
+     const burst = Math.sin(Math.PI * THREE.MathUtils.clamp((morph - 0.12) / 0.76, 0, 1));
+     const glow = Math.max(pose.glow, burst);
+     now.glow = THREE.MathUtils.damp(now.glow, glow, 6, delta);
+-    const apart = smooth(0, 0.3, morph);
+-    const gather = smooth(0.38, 0.62, morph);
+     const launch = Math.min(1, Math.max(0, journeyState.intro));
+-    const assembly = Math.sin(Math.PI * launch) * (1 - smooth(0.7, 1, launch));
+-    sides.current.forEach((side, index) => {
+-      if (!side) return;
+-      const direction = index === 0 ? -1 : 1;
+-      side.position.x = direction * (apart * 0.26 * (1 - gather) + assembly * 0.14);
+-      side.scale.setScalar(1 - gather * 0.75);
+-      side.rotation.x = direction * (morph * morph * 34 + launch * Math.PI * 2);
+-    });
+-    if (bar.current) bar.current.scale.x = Math.max(0.0001, 1 - smooth(0.2, 0.5, morph));
++    const fade = 1 - smooth(0.32, 0.8, morph);
++    imageMaterial.uniforms["goldMix"]!.value = now.glow;
++    imageMaterial.uniforms["fade"]!.value = fade;
+     if (dumbbell.current) {
+-      const shrink = 1 - smooth(0.5, 0.66, morph);
+-      dumbbell.current.visible = shrink > 0.001;
+-      dumbbell.current.scale.setScalar(Math.max(0.0001, shrink));
++      dumbbell.current.visible = fade > 0.001;
++      dumbbell.current.scale.setScalar(1 - smooth(0.3, 0.85, morph) * 0.65);
++      dumbbell.current.rotation.z = pose.flips * TAU + journeyState.spin + smooth(0.1, 0.75, morph) * TAU;
+     }
+     if (trophy.current) {
+       const grow = smooth(0.52, 0.95, morph);
+@@ -208,6 +211,9 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
+     state.gl.domElement.style.opacity = String(now.dim);
+     // Observable frame state for checking the persistent guide, without React updates.
+     state.gl.domElement.dataset["launch"] = String(launch);
++    state.gl.domElement.dataset["guideImage"] = "uploaded-dumbbell";
++    state.gl.domElement.dataset["goldMix"] = String(now.glow);
++    state.gl.domElement.dataset["imageFade"] = String(fade);
+     state.gl.domElement.dataset["guideX"] = String(group.position.x / world + vw / 2);
+     state.gl.domElement.dataset["guideY"] = String(vh / 2 - group.position.y / world);
+     state.gl.domElement.dataset["morph"] = String(morph);
+@@ -226,40 +232,12 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
+         <planeGeometry args={[1, 1]} />
+       </mesh>
+ 
+-      <Lifter mobile={mobile} />
+-
+       <group ref={turn} rotation-order="ZXY">
+         <group ref={dumbbell}>
+-          <group ref={bar}>
+-            <mesh material={materials.chrome} rotation-z={Math.PI / 2}>
+-              <cylinderGeometry args={[0.026, 0.026, 1, 24]} />
+-            </mesh>
+-            <mesh material={materials.grip} rotation-z={Math.PI / 2}>
+-              <cylinderGeometry args={[0.034, 0.034, 0.4, 24]} />
+-            </mesh>
+-          </group>
+-          {[-1, 1].map((direction, sideIndex) => (
+-            <group key={direction} ref={(node) => { sides.current[sideIndex] = node; }}>
+-              {PLATES.map((plate) => (
+-                <group key={plate.x} position-x={direction * plate.x} rotation-z={Math.PI / 2}>
+-                  <mesh material={materials.matte}>
+-                    <cylinderGeometry args={[plate.radius, plate.radius, plate.width, segments]} />
+-                  </mesh>
+-                  {[-1, 1].map((face) => (
+-                    <mesh key={face} material={materials.rim} position-y={(face * plate.width) / 2} rotation-x={Math.PI / 2}>
+-                      <torusGeometry args={[plate.radius - 0.006, 0.008, 10, segments]} />
+-                    </mesh>
+-                  ))}
+-                  <mesh material={materials.rim}>
+-                    <cylinderGeometry args={[plate.radius * 0.42, plate.radius * 0.42, plate.width + 0.006, segments]} />
+-                  </mesh>
+-                </group>
+-              ))}
+-              <mesh material={materials.chrome} position-x={direction * 0.465} rotation-z={Math.PI / 2}>
+-                <cylinderGeometry args={[0.045, 0.045, 0.05, 24]} />
+-              </mesh>
+-            </group>
+-          ))}
++          <mesh material={imageMaterial} renderOrder={2} position={[-0.015, 0.04, 0]}>
++            {/* Transparent padding is retained; the visible weight is about one unit wide. */}
++            <planeGeometry args={[1.68, 1.68 * 768 / 1376]} />
++          </mesh>
+         </group>
+ 
+         <group ref={trophy} visible={false} position-y={-0.06}>
+diff --git a/src/components/site/dumbbell/Lifter.tsx b/src/components/site/dumbbell/Lifter.tsx
+deleted file mode 100644
+index a8d62f0..0000000
+--- a/src/components/site/dumbbell/Lifter.tsx
++++ /dev/null
+@@ -1,272 +0,0 @@
+-import { useMemo, useRef } from "react";
+-import { useFrame } from "@react-three/fiber";
+-import * as THREE from "three";
+-
+-import { journeyState, lifterFitness } from "./journey";
+-
+-const mix = THREE.MathUtils.lerp;
+-const smooth = (a: number, b: number, v: number) => THREE.MathUtils.smoothstep(v, a, b);
+-const BONE = 0.2;
+-/** Man height below his raised hand, in his own units. */
+-const HEIGHT = 1.17;
+-
+-type Part = THREE.Mesh | null;
+-
+-const RING_SEGMENTS = 28;
+-/** Torso cross-sections from collar to hem: y, then [half width, front depth, back depth] heavy and fit. */
+-const RINGS: [number, [number, number, number], [number, number, number]][] = [
+-  [0.05, [0.046, 0.042, 0.042], [0.048, 0.042, 0.042]],
+-  [0.022, [0.118, 0.062, 0.06], [0.142, 0.062, 0.064]],
+-  [-0.03, [0.15, 0.1, 0.078], [0.17, 0.092, 0.078]],
+-  [-0.08, [0.162, 0.138, 0.082], [0.17, 0.112, 0.08]],
+-  [-0.13, [0.174, 0.176, 0.086], [0.15, 0.092, 0.075]],
+-  [-0.18, [0.186, 0.212, 0.09], [0.128, 0.076, 0.07]],
+-  [-0.23, [0.196, 0.236, 0.095], [0.113, 0.068, 0.066]],
+-  [-0.28, [0.19, 0.214, 0.096], [0.109, 0.066, 0.066]],
+-  [-0.32, [0.176, 0.16, 0.096], [0.112, 0.07, 0.07]],
+-  [-0.355, [0.164, 0.122, 0.094], [0.115, 0.072, 0.072]],
+-];
+-
+-function torsoGeometry() {
+-  const geometry = new THREE.BufferGeometry();
+-  const positions = new Float32Array(RINGS.length * (RING_SEGMENTS + 1) * 3);
+-  const index: number[] = [];
+-  const row = RING_SEGMENTS + 1;
+-  for (let ring = 0; ring < RINGS.length - 1; ring += 1) {
+-    for (let segment = 0; segment < RING_SEGMENTS; segment += 1) {
+-      const a = ring * row + segment;
+-      index.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
+-    }
+-  }
+-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+-  geometry.setIndex(index);
+-  return geometry;
+-}
+-
+-/** Reshape the torso for this frame: one smooth skin from collar to hem. */
+-function shapeTorso(geometry: THREE.BufferGeometry, fit: number, breath: number) {
+-  const positions = geometry.getAttribute("position") as THREE.BufferAttribute;
+-  RINGS.forEach(([y, heavy, lean], ring) => {
+-    const width = mix(heavy[0], lean[0], fit);
+-    const middle = ring > 2 && ring < RINGS.length - 1 ? breath : 1;
+-    const front = mix(heavy[1], lean[1], fit) * middle;
+-    const back = mix(heavy[2], lean[2], fit);
+-    for (let segment = 0; segment <= RING_SEGMENTS; segment += 1) {
+-      // The seam sits at the back.
+-      const angle = -Math.PI / 2 + (segment / RING_SEGMENTS) * Math.PI * 2;
+-      const depth = Math.sin(angle);
+-      positions.setXYZ(ring * (RING_SEGMENTS + 1) + segment, Math.cos(angle) * width, y, depth * (depth > 0 ? front : back));
+-    }
+-  });
+-  positions.needsUpdate = true;
+-  geometry.computeVertexNormals();
+-}
+-
+-/** Stretch a unit cylinder between two points in the body plane. */
+-function limb(mesh: Part, ax: number, ay: number, bx: number, by: number, radius: number) {
+-  if (!mesh) return;
+-  const dx = bx - ax;
+-  const dy = by - ay;
+-  mesh.position.set((ax + bx) / 2, (ay + by) / 2, 0);
+-  mesh.rotation.z = Math.atan2(-dx, dy);
+-  mesh.scale.set(radius, Math.hypot(dx, dy), radius);
+-}
+-
+-function ball(mesh: Part, x: number, y: number, z: number, sx: number, sy = sx, sz = sx) {
+-  if (!mesh) return;
+-  mesh.position.set(x, y, z);
+-  mesh.scale.set(sx, sy, sz);
+-}
+-
+-/**
+- * The lifter: a heavy man who takes the dumbbell off the rack and carries it down the page,
+- * getting leaner and more muscular with scroll progress. His raised hand is the group origin,
+- * which is the dumbbell's centre, so the dumbbell can turn freely in his grip.
+- */
+-export default function Lifter({ mobile }: { mobile: boolean }) {
+-  const man = useRef<THREE.Group>(null);
+-  const body = useRef<THREE.Group>(null);
+-  const head = useRef<THREE.Group>(null);
+-  const parts = useRef<Record<string, Part>>({});
+-  const live = useRef({ fit: 0, scale: 0, drop: 0 });
+-  const part = (name: string) => (node: Part) => {
+-    parts.current[name] = node;
+-  };
+-
+-  const materials = useMemo(
+-    () => ({
+-      skin: new THREE.MeshPhysicalMaterial({ color: "#b8805d", roughness: 0.5, metalness: 0, sheen: 0.4, sheenColor: new THREE.Color("#ffd0b0"), sheenRoughness: 0.5 }),
+-      shirt: new THREE.MeshStandardMaterial({ color: "#dedcd6", roughness: 0.85, metalness: 0, side: THREE.DoubleSide }),
+-      shorts: new THREE.MeshStandardMaterial({ color: "#c5ff41", roughness: 0.6, metalness: 0.05 }),
+-      dark: new THREE.MeshStandardMaterial({ color: "#161616", roughness: 0.55, metalness: 0.2 }),
+-      hair: new THREE.MeshStandardMaterial({ color: "#1d1512", roughness: 0.9, metalness: 0 }),
+-      white: new THREE.MeshStandardMaterial({ color: "#f3f1ec", roughness: 0.6, metalness: 0 }),
+-    }),
+-    [],
+-  );
+-  const geometry = useMemo(() => {
+-    const detail = mobile ? 16 : 28;
+-    return {
+-      sphere: new THREE.SphereGeometry(1, detail, Math.round(detail * 0.7)),
+-      tube: new THREE.CylinderGeometry(1, 1, 1, detail),
+-      // Limbs narrow towards the wrist, knee and ankle.
+-      taper: new THREE.CylinderGeometry(0.72, 1, 1, detail),
+-      cap: new THREE.SphereGeometry(1, detail, Math.round(detail * 0.5), 0, Math.PI * 2, 0, Math.PI * 0.43),
+-      torso: torsoGeometry(),
+-    };
+-  }, [mobile]);
+-
+-  useFrame((state, rawDelta) => {
+-    const group = man.current;
+-    const torso = body.current;
+-    const parent = group?.parent;
+-    if (!group || !torso || !parent) return;
+-    const delta = Math.min(rawDelta, 0.05);
+-    const time = state.clock.elapsedTime;
+-    const now = live.current;
+-    const p = parts.current;
+-    const vh = window.innerHeight;
+-    const world = state.viewport.height / vh;
+-    const sizePx = parent.scale.x / world;
+-    const handPx = vh / 2 - parent.position.y / world;
+-
+-    const fit = (now.fit = THREE.MathUtils.damp(now.fit, lifterFitness(journeyState.raw), 4, delta));
+-    // Once the dumbbell is a trophy he holds it up by its base.
+-    now.drop = THREE.MathUtils.damp(now.drop, smooth(0.5, 1, journeyState.morph) * 0.38, 5, delta);
+-    // In the trophy slot his feet stay inside it, clear of the buttons underneath.
+-    const slot = journeyState.morph > 0.5 ? document.querySelector(".cta-trophy-slot")?.getBoundingClientRect() : null;
+-    const floor = slot && slot.height > 0 && handPx > slot.top && handPx < slot.bottom ? slot.bottom : vh - 10;
+-    const room = (floor - handPx - now.drop * sizePx) / HEIGHT;
+-    const heightPx = Math.max(64, Math.min(sizePx * 1.5, vh * 0.4, 340, room));
+-    const target = (heightPx * world) / Math.max(parent.scale.x, 0.0001);
+-    now.scale = now.scale === 0 ? target : THREE.MathUtils.damp(now.scale, target, 6, delta);
+-    group.scale.setScalar(now.scale);
+-    group.position.y = -now.drop;
+-    group.rotation.y = Math.sin(time * 0.7) * 0.22;
+-
+-    // Off the rack: the arm starts bent and presses out; after that he keeps doing slow reps.
+-    const launch = Math.min(1, Math.max(0, journeyState.intro));
+-    const rep = Math.pow(Math.max(0, Math.sin(time * 1.15)), 3) * 0.09 * smooth(0.8, 1, launch);
+-    const reach = mix(0.23, 0.39, smooth(0.15, 0.9, launch)) - rep;
+-    const breath = 1 + Math.sin(time * 1.8) * 0.02 * (1.4 - fit);
+-    const shoulder = mix(0.13, 0.165, fit);
+-    torso.position.set(0.03 - shoulder, -reach, 0);
+-
+-    // Raised arm, two-bone IK from the shoulder to the hand on the bar.
+-    const hx = shoulder - 0.03;
+-    const hy = reach;
+-    const reachLength = Math.hypot(hx - shoulder, hy);
+-    const bend = Math.sqrt(Math.max(0, BONE * BONE - (reachLength * reachLength) / 4));
+-    const ex = (shoulder + hx) / 2 + (hy / reachLength) * bend;
+-    const ey = hy / 2 + ((shoulder - hx) / reachLength) * bend;
+-    const upper = mix(0.058, 0.054, fit);
+-    const fore = mix(0.044, 0.046, fit);
+-    const biceps = mix(0.054, 0.064, fit);
+-    const armPart = (name: string, sx: number, sy: number, mx: number, my: number, tx: number, ty: number, curl: number) => {
+-      limb(p[`arm${name}1`] ?? null, sx, sy, mx, my, upper);
+-      limb(p[`arm${name}2`] ?? null, mx, my, tx, ty, fore);
+-      ball(p[`biceps${name}`] ?? null, mix(sx, mx, 0.5), mix(sy, my, 0.5), 0.014, biceps * 0.86, biceps * (1.25 + curl * 0.25), biceps * 0.9);
+-      ball(p[`forearm${name}`] ?? null, mix(mx, tx, 0.3), mix(my, ty, 0.3), 0.004, fore * mix(0.95, 1.12, fit), 0.06, fore * mix(0.95, 1.1, fit));
+-      // Muscles lie along their bones.
+-      const along = p[`biceps${name}`];
+-      if (along) along.rotation.z = Math.atan2(-(mx - sx), my - sy);
+-      const lower = p[`forearm${name}`];
+-      if (lower) lower.rotation.z = Math.atan2(-(tx - mx), ty - my);
+-      ball(p[`elbow${name}`] ?? null, mx, my, 0, upper * 0.74);
+-      ball(p[`hand${name}`] ?? null, tx, ty, 0, 0.037, 0.044, 0.034);
+-    };
+-    armPart("A", shoulder, 0, ex, ey, hx, hy, 0);
+-
+-    // Free arm: hangs at his side while heavy, curls into a flex once he is fit.
+-    const flex = smooth(0.72, 1, fit);
+-    const pump = flex * Math.sin(time * 2.3) * 0.012;
+-    armPart(
+-      "B", -shoulder, 0,
+-      mix(-shoulder - 0.05, -shoulder - 0.19, flex), mix(-0.19, 0.02, flex),
+-      mix(-shoulder - 0.035, -shoulder - 0.12, flex), mix(-0.37, 0.2 + pump, flex),
+-      flex,
+-    );
+-
+-    const delt = mix(0.06, 0.08, fit);
+-    ball(p["deltA"] ?? null, shoulder, 0, 0, delt, delt * 0.95, delt * 0.92);
+-    ball(p["deltB"] ?? null, -shoulder, 0, 0, delt, delt * 0.95, delt * 0.92);
+-    shapeTorso(geometry.torso, fit, breath);
+-    const pec = mix(0.05, 0.07, fit);
+-    ball(p["pecA"] ?? null, 0.066, -0.062, mix(0.085, 0.058, fit), pec * 1.05, pec * 0.78, pec * 0.62);
+-    ball(p["pecB"] ?? null, -0.066, -0.062, mix(0.085, 0.058, fit), pec * 1.05, pec * 0.78, pec * 0.62);
+-    ball(p["hips"] ?? null, 0, -0.35, 0.006, mix(0.172, 0.12, fit), mix(0.1, 0.085, fit), mix(0.14, 0.088, fit));
+-    ball(p["jaw"] ?? null, 0, -0.05, 0.012, mix(0.08, 0.062, fit), mix(0.058, 0.05, fit), mix(0.074, 0.064, fit));
+-    ball(p["neck"] ?? null, 0, 0.07, 0, mix(0.05, 0.042, fit), 0.06, mix(0.05, 0.042, fit));
+-    if (head.current) {
+-      // He keeps an eye on the weight and glances around.
+-      head.current.rotation.y = Math.sin(time * 0.55) * 0.28;
+-      head.current.rotation.x = -0.16 + Math.sin(time * 0.9) * 0.04;
+-    }
+-    const blink = Math.sin(time * 0.9) > 0.985 ? 0.15 : 1;
+-    p["eyeA"]?.scale.setY(0.011 * blink);
+-    p["eyeB"]?.scale.setY(0.011 * blink);
+-
+-    const leg = mix(0.09, 0.066, fit);
+-    const thigh = mix(0.084, 0.066, fit);
+-    const shin = mix(0.052, 0.05, fit);
+-    for (const [name, side] of [["A", 1], ["B", -1]] as const) {
+-      limb(p[`thigh${name}`] ?? null, side * leg, -0.35, side * leg, -0.56, thigh);
+-      limb(p[`short${name}`] ?? null, side * leg, -0.35, side * leg, -0.47, thigh * 1.1);
+-      ball(p[`knee${name}`] ?? null, side * leg, -0.56, 0.004, thigh * 0.74);
+-      limb(p[`shin${name}`] ?? null, side * leg, -0.56, side * leg, -0.725, shin);
+-      ball(p[`calf${name}`] ?? null, side * leg, -0.61, -0.014, shin * mix(1, 1.22, fit), 0.06, shin * 1.15);
+-      limb(p[`sock${name}`] ?? null, side * leg, -0.7, side * leg, -0.732, shin * 0.8);
+-      ball(p[`foot${name}`] ?? null, side * leg, -0.742, 0.03, 0.046, 0.03, 0.085);
+-      ball(p[`sole${name}`] ?? null, side * leg, -0.762, 0.03, 0.048, 0.011, 0.088);
+-    }
+-    state.gl.domElement.dataset["fit"] = String(fit);
+-    state.gl.domElement.dataset["lifterHeight"] = String(heightPx);
+-  });
+-
+-  const mesh = (name: string, shape: "sphere" | "tube" | "taper", material: THREE.Material) => (
+-    <mesh key={name} ref={part(name)} geometry={geometry[shape]} material={material} />
+-  );
+-
+-  return (
+-    <group ref={man} scale={0.0001}>
+-      <group ref={body}>
+-        <mesh geometry={geometry.torso} material={materials.shirt} frustumCulled={false} />
+-        {mesh("pecA", "sphere", materials.shirt)}
+-        {mesh("pecB", "sphere", materials.shirt)}
+-        {mesh("hips", "sphere", materials.shorts)}
+-        {mesh("neck", "sphere", materials.skin)}
+-        <group ref={head} position={[0, 0.16, 0.004]}>
+-          <mesh geometry={geometry.sphere} material={materials.skin} scale={[0.079, 0.094, 0.088]} />
+-          {mesh("jaw", "sphere", materials.skin)}
+-          <mesh geometry={geometry.cap} material={materials.hair} position={[0, 0.012, -0.006]} rotation-x={-0.42} scale={[0.083, 0.098, 0.093]} />
+-          {[-1, 1].map((side) => (
+-            <group key={side}>
+-              <mesh geometry={geometry.sphere} material={materials.skin} position={[side * 0.08, -0.004, 0]} scale={[0.012, 0.024, 0.016]} />
+-              <mesh ref={part(side === 1 ? "eyeA" : "eyeB")} geometry={geometry.sphere} material={materials.dark} position={[side * 0.03, 0.006, 0.079]} scale={[0.011, 0.011, 0.006]} />
+-              <mesh geometry={geometry.sphere} material={materials.hair} position={[side * 0.031, 0.028, 0.08]} rotation-z={side * -0.14} scale={[0.02, 0.0045, 0.006]} />
+-            </group>
+-          ))}
+-          <mesh geometry={geometry.sphere} material={materials.skin} position={[0, -0.014, 0.088]} scale={[0.013, 0.022, 0.016]} />
+-          <mesh geometry={geometry.sphere} material={materials.dark} position={[0, -0.05, 0.08]} scale={[0.022, 0.004, 0.006]} />
+-        </group>
+-        {["A", "B"].flatMap((side) => [
+-          mesh(`delt${side}`, "sphere", materials.skin),
+-          mesh(`arm${side}1`, "taper", materials.skin),
+-          mesh(`arm${side}2`, "taper", materials.skin),
+-          mesh(`biceps${side}`, "sphere", materials.skin),
+-          mesh(`forearm${side}`, "sphere", materials.skin),
+-          mesh(`elbow${side}`, "sphere", materials.skin),
+-          mesh(`hand${side}`, "sphere", materials.skin),
+-          mesh(`thigh${side}`, "taper", materials.skin),
+-          mesh(`short${side}`, "tube", materials.shorts),
+-          mesh(`knee${side}`, "sphere", materials.skin),
+-          mesh(`shin${side}`, "taper", materials.skin),
+-          mesh(`calf${side}`, "sphere", materials.skin),
+-          mesh(`sock${side}`, "tube", materials.white),
+-          mesh(`foot${side}`, "sphere", materials.dark),
+-          mesh(`sole${side}`, "sphere", materials.white),
+-        ])}
+-      </group>
+-    </group>
+-  );
+-}
+diff --git a/src/components/site/dumbbell/journey.ts b/src/components/site/dumbbell/journey.ts
+index ffd053a..bd3dc23 100644
+--- a/src/components/site/dumbbell/journey.ts
++++ b/src/components/site/dumbbell/journey.ts
+@@ -162,8 +162,8 @@ export const HOME_STAGES: Stage[] = [
+       const r = c.rect(".cta-trophy-slot");
+       const place =
+         r && r.width > 0
+-          ? // The trophy takes the top of the slot; the lifter stands in the rest of it.
+-            { x: r.left + r.width / 2, y: r.top + r.height * 0.22, size: Math.min(r.width, r.height * 0.42) }
++          ? // The cup stays centred in its existing slot.
++            { x: r.left + r.width / 2, y: r.top + r.height * 0.5, size: Math.min(r.width * 0.85, r.height * 0.7) }
+           : { x: c.vw - 60, y: c.vh - 110, size: 96 };
+       return { ...BASE, ...place, rotX: 0.12, rotY: 0, rotZ: 0, flips: 3, spin: 0.5, float: 6, glow: 0.45, morph: 1, mouse: 0.3 };
+     },
+@@ -195,12 +195,6 @@ export const journeyState = {
+   stops: [] as Stop[],
+ };
+ 
+-/** How fit the lifter is, 0 = heavy, 1 = muscular: he transforms as the visitor scrolls. */
+-export function lifterFitness(progress: number): number {
+-  const t = Math.min(1, Math.max(0, (progress - 0.04) / 0.78));
+-  return t * t * (3 - 2 * t);
+-}
+-
+ /** Where each stage holds, in scroll pixels. Between two holds the dumbbell travels. */
+ export function buildStops(
+   sections: { top: number; height: number }[],
+diff --git a/src/components/site/dumbbell/useDumbbellJourney.ts b/src/components/site/dumbbell/useDumbbellJourney.ts
+index a3f12ca..74ba4a2 100644
+--- a/src/components/site/dumbbell/useDumbbellJourney.ts
++++ b/src/components/site/dumbbell/useDumbbellJourney.ts
+@@ -17,8 +17,23 @@ export function useDumbbellJourney() {
+         scrollTrigger: { start: 0, end: "max", scrub: 1, invalidateOnRefresh: true, onRefresh: measure },
+       });
+       timeline.fromTo(journeyState, { raw: 0 }, { raw: 1, ease: "none" });
++      // Fonts and the trophy slot can finish sizing after the first measurement.
++      let height = document.documentElement.scrollHeight;
++      let refreshFrame = 0;
++      const resize = new ResizeObserver(() => {
++        const next = document.documentElement.scrollHeight;
++        if (next === height) return;
++        height = next;
++        cancelAnimationFrame(refreshFrame);
++        refreshFrame = requestAnimationFrame(() => ScrollTrigger.refresh());
++      });
++      resize.observe(document.body);
++      const main = document.querySelector("main");
++      if (main) resize.observe(main);
+ 
+       return () => {
++        resize.disconnect();
++        cancelAnimationFrame(refreshFrame);
+         timeline.scrollTrigger?.kill();
+         timeline.kill();
+         journeyState.stages = [];
+diff --git a/src/test/dumbbell-journey.test.ts b/src/test/dumbbell-journey.test.ts
+index 2a9bc3d..a54382d 100644
+--- a/src/test/dumbbell-journey.test.ts
++++ b/src/test/dumbbell-journey.test.ts
+@@ -1,5 +1,5 @@
+ import { afterEach, describe, expect, it } from "vitest";
+-import { currentPose, HOME_STAGES, journeyState, lifterFitness, rackLaunchPose, type PoseContext } from "@/components/site/dumbbell/journey";
++import { currentPose, HOME_STAGES, journeyState, rackLaunchPose, type PoseContext } from "@/components/site/dumbbell/journey";
+ 
+ const context: PoseContext = {
+   vw: 1280, vh: 900, mobile: false,
+@@ -44,18 +44,3 @@ describe("rack launch and persistent guide", () => {
+     expect(pose.y).toBe(138);
+   });
+ });
+-
+-describe("lifter transformation", () => {
+-  it("starts heavy at the top, ends muscular at the bottom and never gets less fit on the way", () => {
+-    expect(lifterFitness(0)).toBe(0);
+-    expect(lifterFitness(1)).toBe(1);
+-    let previous = 0;
+-    for (let step = 0; step <= 100; step += 1) {
+-      const fit = lifterFitness(step / 100);
+-      expect(fit).toBeGreaterThanOrEqual(previous);
+-      previous = fit;
+-    }
+-    expect(lifterFitness(0.5)).toBeGreaterThan(0.3);
+-    expect(lifterFitness(0.5)).toBeLessThan(0.8);
+-  });
+-});

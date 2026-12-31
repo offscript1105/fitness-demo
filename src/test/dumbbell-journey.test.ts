@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { currentPose, HOME_STAGES, journeyState, lifterFitness, rackLaunchPose, type PoseContext } from "@/components/site/dumbbell/journey";
+import { currentPose, HOME_STAGES, journeyState, rackLaunchPose, type PoseContext } from "@/components/site/dumbbell/journey";
 
 const context: PoseContext = {
   vw: 1280, vh: 900, mobile: false,
@@ -42,20 +42,5 @@ describe("rack launch and persistent guide", () => {
     expect(pose.size).toBe(82);
     expect(pose.x).toBe(336);
     expect(pose.y).toBe(138);
-  });
-});
-
-describe("lifter transformation", () => {
-  it("starts heavy at the top, ends muscular at the bottom and never gets less fit on the way", () => {
-    expect(lifterFitness(0)).toBe(0);
-    expect(lifterFitness(1)).toBe(1);
-    let previous = 0;
-    for (let step = 0; step <= 100; step += 1) {
-      const fit = lifterFitness(step / 100);
-      expect(fit).toBeGreaterThanOrEqual(previous);
-      previous = fit;
-    }
-    expect(lifterFitness(0.5)).toBeGreaterThan(0.3);
-    expect(lifterFitness(0.5)).toBeLessThan(0.8);
   });
 });
