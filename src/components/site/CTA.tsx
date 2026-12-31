@@ -53,7 +53,7 @@ export default function CTA() {
         <p>Stop waiting for the perfect moment. Take the first step towards a stronger, healthier you.</p>
         <a className="button button-primary" href="#contact">Get started today <ArrowUpRight size={18} /></a>
 
-        {/* The 3D dumbbell turns into a trophy inside the slot; the rest staggers in around it. */}
+        {/* The uploaded dumbbell turns into a trophy inside the slot; the rest staggers in around it. */}
         <motion.div
           className="cta-transform"
           initial="hidden"

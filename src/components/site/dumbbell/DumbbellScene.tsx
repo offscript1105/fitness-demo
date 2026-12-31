@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Billboard, Environment, Lightformer, Sparkles } from "@react-three/drei";
+import { Billboard, Environment, Lightformer, Sparkles, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 
 import { currentPose, journeyState } from "./journey";
-import Lifter from "./Lifter";
+import { images } from "../images";
 
 const GOLD = new THREE.Color("#f2c14e");
 const CHROME = new THREE.Color("#d9d9d9");
@@ -49,19 +49,12 @@ function badgeTexture(label: string) {
   return texture;
 }
 
-const PLATES = [
-  { x: 0.27, radius: 0.2, width: 0.07 },
-  { x: 0.345, radius: 0.17, width: 0.06 },
-  { x: 0.41, radius: 0.14, width: 0.05 },
-];
 const BADGES = ["%", "%", "%", "%", "%"];
 
 function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
   const root = useRef<THREE.Group>(null);
   const turn = useRef<THREE.Group>(null);
   const dumbbell = useRef<THREE.Group>(null);
-  const bar = useRef<THREE.Group>(null);
-  const sides = useRef<(THREE.Group | null)[]>([]);
   const trophy = useRef<THREE.Group>(null);
   const light = useRef<THREE.PointLight>(null);
   const halo = useRef<THREE.Sprite>(null);
@@ -69,14 +62,32 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
   const badges = useRef<(THREE.Group | null)[]>([]);
   const sparkles = useRef<THREE.Group>(null);
 
+  const image = useTexture(images.animatedDumbbell);
+  const imageMaterial = useMemo(() => new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { image: { value: image }, goldMix: { value: 0 }, fade: { value: 1 } },
+    vertexShader: `varying vec2 imageUv;
+      void main() { imageUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D image; uniform float goldMix; uniform float fade; varying vec2 imageUv;
+      void main() {
+        vec4 pixel = texture2D(image, imageUv);
+        if (pixel.a < 0.01) discard;
+        float detail = dot(pixel.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 gold = vec3(1.0, 0.72, 0.22) * (0.3 + detail * 1.2);
+        gl_FragColor = vec4(mix(pixel.rgb, gold, goldMix), pixel.a * fade);
+        #include <colorspace_fragment>
+      }`,
+  }), [image]);
+  useEffect(() => () => imageMaterial.dispose(), [imageMaterial]);
+
   const live = useRef({ ready: false, idle: 0, mouseX: 0, mouseY: 0, pointerX: 0, pointerY: 0, dim: 1, glow: 0 });
 
   const materials = useMemo(
     () => ({
       matte: new THREE.MeshStandardMaterial({ color: "#0d0d0d", roughness: 0.82, metalness: 0.45, emissive: GOLD, emissiveIntensity: 0 }),
-      grip: new THREE.MeshStandardMaterial({ color: "#161616", roughness: 0.6, metalness: 0.7 }),
       rim: new THREE.MeshStandardMaterial({ color: CHROME, roughness: 0.14, metalness: 1, emissive: GOLD, emissiveIntensity: 0 }),
-      chrome: new THREE.MeshStandardMaterial({ color: CHROME, roughness: 0.16, metalness: 1 }),
       gold: new THREE.MeshStandardMaterial({ color: GOLD, roughness: 0.22, metalness: 1, emissive: GOLD, emissiveIntensity: 0.12 }),
       halo: new THREE.SpriteMaterial({ map: radialTexture("rgba(255,214,110,0.9)", "rgba(255,214,110,0)"), transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }),
       shadow: new THREE.MeshBasicMaterial({ map: radialTexture("rgba(0,0,0,0.75)", "rgba(0,0,0,0)"), transparent: true, opacity: 0.5, depthWrite: false }),
@@ -150,32 +161,24 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
     journeyState.morph = morph;
     turner.rotation.x = THREE.MathUtils.damp(turner.rotation.x, pose.rotX + now.mouseY * 0.35 * pose.mouse, 6, delta);
     turner.rotation.z = THREE.MathUtils.damp(turner.rotation.z, roll - now.mouseX * 0.12 * pose.mouse, 6, delta);
-    turner.rotation.y =
-      pose.rotY + pose.flips * TAU + journeyState.spin +
-      // The dumbbell sways so it never sits end-on; the trophy turns all the way round.
-      THREE.MathUtils.lerp(Math.sin(now.idle * 1.3) * 0.45, now.idle, smooth(0.5, 1, morph)) + now.mouseX * 0.5 * pose.mouse +
-      (1 - smooth(0.5, 1, morph)) * smooth(0.1, 0.5, morph) * 9;
+    // Keep the uploaded photograph facing visitors; flips happen in its own plane.
+    const trophyTurn = smooth(0.6, 1, morph);
+    turner.rotation.y = THREE.MathUtils.lerp(
+      Math.sin(now.idle * 1.3) * 0.22 + now.mouseX * 0.22 * pose.mouse,
+      now.idle + journeyState.spin, trophyTurn);
 
-    // Transformation: plates separate, spin up, glow, gather, and a trophy assembles.
+    // The same photograph warms to gold, spirals inward and dissolves into the cup.
     const burst = Math.sin(Math.PI * THREE.MathUtils.clamp((morph - 0.12) / 0.76, 0, 1));
     const glow = Math.max(pose.glow, burst);
     now.glow = THREE.MathUtils.damp(now.glow, glow, 6, delta);
-    const apart = smooth(0, 0.3, morph);
-    const gather = smooth(0.38, 0.62, morph);
     const launch = Math.min(1, Math.max(0, journeyState.intro));
-    const assembly = Math.sin(Math.PI * launch) * (1 - smooth(0.7, 1, launch));
-    sides.current.forEach((side, index) => {
-      if (!side) return;
-      const direction = index === 0 ? -1 : 1;
-      side.position.x = direction * (apart * 0.26 * (1 - gather) + assembly * 0.14);
-      side.scale.setScalar(1 - gather * 0.75);
-      side.rotation.x = direction * (morph * morph * 34 + launch * Math.PI * 2);
-    });
-    if (bar.current) bar.current.scale.x = Math.max(0.0001, 1 - smooth(0.2, 0.5, morph));
+    const fade = 1 - smooth(0.32, 0.8, morph);
+    imageMaterial.uniforms["goldMix"]!.value = now.glow;
+    imageMaterial.uniforms["fade"]!.value = fade;
     if (dumbbell.current) {
-      const shrink = 1 - smooth(0.5, 0.66, morph);
-      dumbbell.current.visible = shrink > 0.001;
-      dumbbell.current.scale.setScalar(Math.max(0.0001, shrink));
+      dumbbell.current.visible = fade > 0.001;
+      dumbbell.current.scale.setScalar(1 - smooth(0.3, 0.85, morph) * 0.65);
+      dumbbell.current.rotation.z = pose.flips * TAU + journeyState.spin + smooth(0.1, 0.75, morph) * TAU;
     }
     if (trophy.current) {
       const grow = smooth(0.52, 0.95, morph);
@@ -208,6 +211,9 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
     state.gl.domElement.style.opacity = String(now.dim);
     // Observable frame state for checking the persistent guide, without React updates.
     state.gl.domElement.dataset["launch"] = String(launch);
+    state.gl.domElement.dataset["guideImage"] = "uploaded-dumbbell";
+    state.gl.domElement.dataset["goldMix"] = String(now.glow);
+    state.gl.domElement.dataset["imageFade"] = String(fade);
     state.gl.domElement.dataset["guideX"] = String(group.position.x / world + vw / 2);
     state.gl.domElement.dataset["guideY"] = String(vh / 2 - group.position.y / world);
     state.gl.domElement.dataset["morph"] = String(morph);
@@ -226,40 +232,12 @@ function Rig({ mobile, onReady }: { mobile: boolean; onReady: () => void }) {
         <planeGeometry args={[1, 1]} />
       </mesh>
 
-      <Lifter mobile={mobile} />
-
       <group ref={turn} rotation-order="ZXY">
         <group ref={dumbbell}>
-          <group ref={bar}>
-            <mesh material={materials.chrome} rotation-z={Math.PI / 2}>
-              <cylinderGeometry args={[0.026, 0.026, 1, 24]} />
-            </mesh>
-            <mesh material={materials.grip} rotation-z={Math.PI / 2}>
-              <cylinderGeometry args={[0.034, 0.034, 0.4, 24]} />
-            </mesh>
-          </group>
-          {[-1, 1].map((direction, sideIndex) => (
-            <group key={direction} ref={(node) => { sides.current[sideIndex] = node; }}>
-              {PLATES.map((plate) => (
-                <group key={plate.x} position-x={direction * plate.x} rotation-z={Math.PI / 2}>
-                  <mesh material={materials.matte}>
-                    <cylinderGeometry args={[plate.radius, plate.radius, plate.width, segments]} />
-                  </mesh>
-                  {[-1, 1].map((face) => (
-                    <mesh key={face} material={materials.rim} position-y={(face * plate.width) / 2} rotation-x={Math.PI / 2}>
-                      <torusGeometry args={[plate.radius - 0.006, 0.008, 10, segments]} />
-                    </mesh>
-                  ))}
-                  <mesh material={materials.rim}>
-                    <cylinderGeometry args={[plate.radius * 0.42, plate.radius * 0.42, plate.width + 0.006, segments]} />
-                  </mesh>
-                </group>
-              ))}
-              <mesh material={materials.chrome} position-x={direction * 0.465} rotation-z={Math.PI / 2}>
-                <cylinderGeometry args={[0.045, 0.045, 0.05, 24]} />
-              </mesh>
-            </group>
-          ))}
+          <mesh material={imageMaterial} renderOrder={2} position={[-0.015, 0.04, 0]}>
+            {/* Transparent padding is retained; the visible weight is about one unit wide. */}
+            <planeGeometry args={[1.68, 1.68 * 768 / 1376]} />
+          </mesh>
         </group>
 
         <group ref={trophy} visible={false} position-y={-0.06}>

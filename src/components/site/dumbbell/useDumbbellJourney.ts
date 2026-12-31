@@ -17,8 +17,23 @@ export function useDumbbellJourney() {
         scrollTrigger: { start: 0, end: "max", scrub: 1, invalidateOnRefresh: true, onRefresh: measure },
       });
       timeline.fromTo(journeyState, { raw: 0 }, { raw: 1, ease: "none" });
+      // Fonts and the trophy slot can finish sizing after the first measurement.
+      let height = document.documentElement.scrollHeight;
+      let refreshFrame = 0;
+      const resize = new ResizeObserver(() => {
+        const next = document.documentElement.scrollHeight;
+        if (next === height) return;
+        height = next;
+        cancelAnimationFrame(refreshFrame);
+        refreshFrame = requestAnimationFrame(() => ScrollTrigger.refresh());
+      });
+      resize.observe(document.body);
+      const main = document.querySelector("main");
+      if (main) resize.observe(main);
 
       return () => {
+        resize.disconnect();
+        cancelAnimationFrame(refreshFrame);
         timeline.scrollTrigger?.kill();
         timeline.kill();
         journeyState.stages = [];
